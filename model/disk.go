@@ -65,10 +65,11 @@ type Drive struct {
 	Supported      bool           `json:"supported"`
 }
 type DiskChildren struct {
-	Name      string `json:"name"`
-	Size      uint64 `json:"size"`
-	Format    string `json:"format"`
-	Supported bool   `json:"supported"`
+	Name       string `json:"name"`
+	Size       uint64 `json:"size"`
+	Format     string `json:"format"`
+	Supported  bool   `json:"supported"`
+	MountPoint string `json:"mountpoint"`
 }
 
 type USBDriveStatus struct {

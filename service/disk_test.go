@@ -39,3 +39,33 @@ func TestParseBlockDevices(t *testing.T) {
 	assert.Equal(t, blkList[0].FSAvail.String(), "965102444544")
 	assert.Equal(t, blkList[0].FSUsed.String(), "8229834752")
 }
+
+func TestFlattenDescendantsLUKSStack(t *testing.T) {
+	// mirrors a LUKS data disk mounted via fstab:
+	// sda -> sda3 (crypto_LUKS) -> sata_crypt (crypt) -> vg-root (lvm, ext4, /mnt/sata)
+	jsonText := `{"name":"sda","path":"/dev/sda","fstype":null,"mountpoint":null,"type":"disk","children":[{"name":"sda3","path":"/dev/sda3","fstype":"crypto_LUKS","mountpoint":null,"type":"part","children":[{"name":"sata_crypt","path":"/dev/mapper/sata_crypt","fstype":"LVM2_member","mountpoint":null,"type":"crypt","children":[{"name":"debian--vg-root","path":"/dev/mapper/debian--vg-root","fstype":"ext4","mountpoint":"/mnt/sata","type":"lvm"}]}]}]}`
+
+	blk := model.LSBLKModel{}
+	err := json.Unmarshal([]byte(jsonText), &blk)
+	assert.NilError(t, err)
+
+	flat := FlattenDescendants(blk)
+	assert.Equal(t, len(flat), 3)
+	assert.Equal(t, flat[0].Name, "sda3")
+	assert.Equal(t, flat[1].Name, "sata_crypt")
+	assert.Equal(t, flat[2].Name, "debian--vg-root")
+	assert.Equal(t, flat[2].MountPoint, "/mnt/sata")
+
+	assert.Equal(t, HasMountedDescendant(blk), true)
+}
+
+func TestHasMountedDescendantNegative(t *testing.T) {
+	jsonText := `{"name":"sdc","path":"/dev/sdc","fstype":null,"mountpoint":null,"type":"disk","children":[{"name":"sdc1","path":"/dev/sdc1","fstype":null,"mountpoint":null,"type":"part"}]}`
+
+	blk := model.LSBLKModel{}
+	err := json.Unmarshal([]byte(jsonText), &blk)
+	assert.NilError(t, err)
+
+	assert.Equal(t, HasMountedDescendant(blk), false)
+	assert.Equal(t, len(FlattenDescendants(blk)), 1)
+}
