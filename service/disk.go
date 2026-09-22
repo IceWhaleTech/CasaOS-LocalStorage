@@ -839,6 +839,38 @@ func WalkDisk(rootBlk model.LSBLKModel, depth uint, shouldStopAt func(blk model.
 	return nil
 }
 
+// FlattenDescendants returns every node stacked beneath blk in depth-first
+// order. Container layers such as dm-crypt/LUKS, LVM and mdraid otherwise hide
+// the filesystems beneath them from the dashboard, because callers only look
+// at direct children.
+func FlattenDescendants(blk model.LSBLKModel) []model.LSBLKModel {
+	var out []model.LSBLKModel
+	var walk func(n model.LSBLKModel)
+	walk = func(n model.LSBLKModel) {
+		for _, c := range n.Children {
+			out = append(out, c)
+			walk(c)
+		}
+	}
+	walk(blk)
+	return out
+}
+
+// HasMountedDescendant reports whether blk itself or any node stacked beneath
+// it (dm-crypt/LUKS, LVM, mdraid, ...) is mounted. Such disks are managed
+// outside CasaOS and must never be offered as available storage.
+func HasMountedDescendant(blk model.LSBLKModel) bool {
+	if blk.MountPoint != "" {
+		return true
+	}
+	for _, c := range blk.Children {
+		if HasMountedDescendant(c) {
+			return true
+		}
+	}
+	return false
+}
+
 func ParseBlockDevices(str []byte) ([]model.LSBLKModel, error) {
 	var blkList []model.LSBLKModel
 	if err := json2.Unmarshal([]byte(jsoniter.Get(str, "blockdevices").ToString()), &blkList); err != nil {

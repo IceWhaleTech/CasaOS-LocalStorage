@@ -56,18 +56,24 @@ func GetDiskList(ctx echo.Context) error {
 	var systemDisk *model1.LSBLKModel
 
 	for _, currentDisk := range blkList {
+		// Flatten the whole device stack: container layers such as
+		// dm-crypt/LUKS, LVM and mdraid otherwise hide the filesystems
+		// stacked beneath them, so externally managed disks (e.g. a LUKS
+		// data disk mounted via fstab) disappear from the dashboard.
+		descendants := service.FlattenDescendants(currentDisk)
 		childre := []model1.DiskChildren{}
 		supported := true
-		if len(currentDisk.Children) > 0 {
-			for _, v := range currentDisk.Children {
+		if len(descendants) > 0 {
+			for _, v := range descendants {
 				if !service.IsFormatSupported(v) {
 					supported = false
 				}
 				t := model1.DiskChildren{
-					Name:      v.Name,
-					Size:      v.Size,
-					Format:    v.FsType,
-					Supported: service.IsFormatSupported(v),
+					Name:       v.Name,
+					Size:       v.Size,
+					Format:     v.FsType,
+					Supported:  service.IsFormatSupported(v),
+					MountPoint: v.MountPoint,
 				}
 				childre = append(childre, t)
 			}
@@ -126,16 +132,12 @@ func GetDiskList(ctx echo.Context) error {
 			temp.SmartStatus.Passed = true
 		}
 
-		isAvail := true
-		if len(currentDisk.MountPoint) != 0 {
-			isAvail = false
-		} else {
-			for _, v := range currentDisk.Children {
-				if v.MountPoint != "" {
-					isAvail = false
-				}
-			}
-		}
+		// A disk is only available when neither it nor anything stacked
+		// beneath it (dm-crypt/LUKS, LVM, mdraid, ...) is mounted. The old
+		// check only looked at direct children, so a LUKS data disk whose
+		// real mount lives several layers down was wrongly offered as
+		// available storage.
+		isAvail := !service.HasMountedDescendant(currentDisk)
 
 		if isAvail {
 			disk.NeedFormat = false
