@@ -190,13 +190,34 @@ func mergeOutputs(lsblkPartitions, partxPartitions map[string]map[string]string)
 
 func parsePairs(buf []byte) map[string]string {
 	pairs := map[string]string{}
-	for _, field := range bytes.Fields(buf) {
-		kv := bytes.Split(field, []byte("="))
-		if len(kv) != 2 {
-			continue
+	addPair := func(field []byte) {
+		key, value, ok := bytes.Cut(field, []byte("="))
+		if !ok || len(key) == 0 {
+			return
 		}
-		pairs[string(kv[0])] = string(bytes.Trim(kv[1], "\""))
+		if len(value) >= 2 && value[0] == '"' && value[len(value)-1] == '"' {
+			value = value[1 : len(value)-1]
+		}
+		pairs[string(key)] = string(value)
 	}
 
+	// util-linux pair output quotes values and hex-escapes unsafe bytes.
+	// Split only on whitespace outside quotes, and only on the first equals sign.
+	start := 0
+	quoted := false
+	for i, b := range buf {
+		switch b {
+		case '"':
+			quoted = !quoted
+		case ' ', '\t', '\r', '\n':
+			if !quoted {
+				addPair(buf[start:i])
+				start = i + 1
+			}
+		}
+	}
+	if !quoted {
+		addPair(buf[start:])
+	}
 	return pairs
 }
